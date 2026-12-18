@@ -17,7 +17,7 @@ class WeddingTest(unittest.TestCase):
         self.client = app.test_client()
         app.config['TESTING'] = True
         with app.app_context():
-            for table in ('memberships', 'guests', 'groups', 'admins', 'attempts'):
+            for table in ('lottery_winners', 'lottery_entries', 'lottery_prizes', 'wishes', 'memberships', 'guests', 'groups', 'admins', 'attempts'):
                 db().execute('DELETE FROM ' + table)
             from app import DEFAULTS
             import json
@@ -186,6 +186,250 @@ class WeddingTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn('既有新人姓名', page.text)
         self.assertIn('Gather', page.text)
+
+    def post_json(self, url, data=None):
+        with self.client.session_transaction() as session:
+            session.setdefault('csrf', 'test-csrf')
+            token = session['csrf']
+        return self.client.post(url, json=data or {}, headers={'X-CSRF-Token': token})
+
+    def test_rsvp_and_dietary_flow(self):
+        self.login()
+        gid = self.guest('陳大文')
+        # Missing CSRF rejected
+        self.assertEqual(self.client.post(f'/invitation/{gid}/rsvp', data={'rsvp_status': 'attending'}).status_code, 400)
+        # Valid JSON submit
+        res = self.post_json(f'/invitation/{gid}/rsvp', {
+            'rsvp_status': 'attending', 'party_size': '3', 'dietary': '素食（全素）', 'rsvp_note': '需要嬰兒椅'
+        })
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json['ok'])
+        self.assertEqual(res.json['party_size'], 3)
+        page = self.client.get(f'/invitation/{gid}').text
+        self.assertIn('出席', page)
+        self.assertIn('3 位', page)
+        # Admin sees counts and dietary
+        admin_page = self.client.get('/admin').text
+        self.assertIn('素食（全素）', admin_page)
+        self.assertIn('需要嬰兒椅', admin_page)
+        # Switch to declined via form
+        res2 = self.post(f'/invitation/{gid}/rsvp', {'rsvp_status': 'declined', 'rsvp_note': '身在海外'})
+        self.assertEqual(res2.status_code, 302)
+        with app.app_context():
+            row = db().execute('SELECT rsvp_status, party_size, dietary FROM guests WHERE id=?', (gid,)).fetchone()
+            self.assertEqual(row['rsvp_status'], 'declined')
+            self.assertEqual(row['party_size'], 0)
+            self.assertEqual(row['dietary'], '')
+        # Invalid status & party size
+        self.assertEqual(self.post(f'/invitation/{gid}/rsvp', {'rsvp_status': 'maybe'}).status_code, 400)
+        self.assertEqual(self.post(f'/invitation/{gid}/rsvp', {'rsvp_status': 'attending', 'party_size': '99'}).status_code, 400)
+        # Disable RSVP
+        self.post('/admin/settings', {
+            'couple': 'A & B', 'date': '2027-05-22', 'venue': 'V', 'address': 'Addr',
+            'message': 'M', 'lottery_message': 'L', 'schedule': '18:00 | 婚宴',
+            'rsvp_enabled_present': '1',
+        })
+        self.assertEqual(self.post(f'/invitation/{gid}/rsvp', {'rsvp_status': 'attending'}).status_code, 400)
+
+    def test_wishes_moderation_and_escaping(self):
+        self.login()
+        gid = self.guest('李小龍')
+        res = self.post_json(f'/invitation/{gid}/wishes', {
+            'author_name': '<b>龍哥</b>', 'stamp': 'invalid-stamp', 'message': '<script>xss()</script> 恭喜！'
+        })
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json['approved'])
+        self.assertEqual(res.json['wish']['stamp'], '百年好合')
+        page = self.client.get(f'/invitation/{gid}').text
+        self.assertNotIn('<script>xss()</script>', page)
+        self.assertIn('&lt;script&gt;xss()&lt;/script&gt;', page)
+        # Disable auto-approve
+        self.post('/admin/wishes/settings', {})
+        res2 = self.post_json(f'/invitation/{gid}/wishes', {'stamp': '永結同心', 'message': '待審核祝福'})
+        self.assertFalse(res2.json['approved'])
+        wid = res2.json['wish']['id']
+        self.assertNotIn('待審核祝福', self.client.get(f'/invitation/{gid}').text)
+        # Feed only shows approved
+        self.assertEqual(self.client.get('/admin/wishes/feed').json['total'], 1)
+        # Approve & verify
+        self.post(f'/admin/wishes/{wid}/toggle')
+        self.assertIn('待審核祝福', self.client.get(f'/invitation/{gid}').text)
+        self.assertEqual(self.client.get('/admin/wishes/screen').status_code, 200)
+        # Delete
+        self.post(f'/admin/wishes/{wid}/delete')
+        self.assertEqual(self.client.get('/admin/wishes/feed').json['total'], 1)
+        # Screen requires admin
+        self.post('/admin/logout')
+        self.assertEqual(self.client.get('/admin/wishes/screen').status_code, 302)
+        self.assertEqual(self.client.get('/admin/wishes/feed').status_code, 302)
+
+    def test_lottery_end_to_end(self):
+        self.login()
+        g1 = self.guest('張三')
+        g2 = self.guest('李四')
+        # Waiting blocks entry
+        self.assertEqual(self.post_json('/games/lottery/enter', {'guest': g1}).status_code, 409)
+        # Open lottery
+        self.post('/admin/lottery/settings', {'lottery_status': 'open', 'lottery_allow_repeat_present': '1'})
+        r1 = self.post_json('/games/lottery/enter', {'guest': g1})
+        self.assertEqual(r1.status_code, 200)
+        num1 = r1.json['lucky_number']
+        self.assertIsNotNone(num1)
+        self.assertNotIn('4', str(num1))
+        # Auto checked-in
+        with app.app_context():
+            self.assertEqual(db().execute('SELECT checked_in FROM guests WHERE id=?', (g1,)).fetchone()[0], 1)
+        # Re-entry keeps same number
+        self.assertEqual(self.post_json('/games/lottery/enter', {'guest': g1}).json['lucky_number'], num1)
+        # Add prizes
+        self.post('/admin/lottery/prizes', {'title': '頭獎', 'quantity': '1', 'position': '0'})
+        self.post('/admin/lottery/prizes', {'title': '二獎', 'quantity': '1', 'position': '1'})
+        with app.app_context():
+            prizes = db().execute('SELECT id FROM lottery_prizes ORDER BY position').fetchall()
+            p1, p2 = str(prizes[0]['id']), str(prizes[1]['id'])
+        # Draw from entries (only g1 entered)
+        d1 = self.post_json('/admin/lottery/draw', {'prize_id': p1, 'pool': 'entries'})
+        self.assertEqual(d1.status_code, 200)
+        self.assertEqual(d1.json['winner']['guest_name'], '張三')
+        wid = d1.json['winner']['id']
+        # Exhausted prize -> 409
+        self.assertEqual(self.post_json('/admin/lottery/draw', {'prize_id': p1, 'pool': 'entries'}).status_code, 409)
+        # No repeat winners by default -> p2 from entries has 0 candidates
+        self.assertEqual(self.post_json('/admin/lottery/draw', {'prize_id': p2, 'pool': 'entries'}).status_code, 409)
+        # Public status does NOT leak UUID
+        status = self.client.get(f'/games/lottery/status?guest={g2}')
+        self.assertNotIn(g1, status.text)
+        self.assertEqual(status.json['winners'][0]['guest_name'], '張三')
+        # Allow repeat -> g1 can win p2
+        self.post('/admin/lottery/settings', {'lottery_status': 'open', 'lottery_allow_repeat_present': '1', 'lottery_allow_repeat': 'on'})
+        self.assertEqual(self.post_json('/admin/lottery/draw', {'prize_id': p2, 'pool': 'entries'}).status_code, 200)
+        # Claim & delete winner & reset
+        self.post(f'/admin/lottery/winners/{wid}/claim')
+        self.post(f'/admin/lottery/winners/{wid}/delete')
+        self.assertEqual(self.client.get('/admin/lottery/screen').status_code, 200)
+        self.assertEqual(self.client.get('/admin/lottery/state').status_code, 200)
+        self.post('/admin/lottery/reset', {'scope': 'winners'})
+        with app.app_context():
+            self.assertEqual(db().execute('SELECT COUNT(*) FROM lottery_winners').fetchone()[0], 0)
+            self.assertEqual(db().execute('SELECT COUNT(*) FROM lottery_entries').fetchone()[0], 1)
+        self.post('/admin/lottery/reset', {'scope': 'all'})
+        with app.app_context():
+            self.assertEqual(db().execute('SELECT COUNT(*) FROM lottery_entries').fetchone()[0], 0)
+
+    def test_checkin_toggle_and_csv_import_export(self):
+        self.login()
+        gid = self.guest('=cmd|evil')
+        r = self.post_json(f'/admin/guests/{gid}/checkin')
+        self.assertTrue(r.json['checked_in'])
+        r2 = self.post_json(f'/admin/guests/{gid}/checkin')
+        self.assertFalse(r2.json['checked_in'])
+        # CSV template
+        tpl = self.client.get('/admin/guests/template.csv')
+        self.assertEqual(tpl.status_code, 200)
+        self.assertIn('姓名', tpl.data.decode('utf-8-sig'))
+        # CSV import
+        csv_data = '姓名,桌號,提醒,拍照組別\n王五,第 5 桌,早到,中學同學, 公司同事\n'.encode('utf-8-sig')
+        with self.client.session_transaction() as session:
+            session.setdefault('csrf', 'test-csrf')
+            token = session['csrf']
+        imp = self.client.post('/admin/guests/import', data={
+            'csrf': token,
+            'file': (io.BytesIO(csv_data), 'guests.csv'),
+        }, content_type='multipart/form-data')
+        self.assertEqual(imp.status_code, 302)
+        with app.app_context():
+            self.assertIsNotNone(db().execute('SELECT 1 FROM guests WHERE name=?', ('王五',)).fetchone())
+            self.assertIsNotNone(db().execute('SELECT 1 FROM groups WHERE name=?', ('中學同學',)).fetchone())
+        # CSV export escapes formula injection
+        exp = self.client.get('/admin/guests.csv').data.decode('utf-8-sig')
+        self.assertIn("'=cmd|evil", exp)
+        self.assertIn('王五', exp)
+
+    def test_calendar_ics_download(self):
+        self.login()
+        gid = self.guest('何生')
+        res = self.client.get(f'/invitation/{gid}/calendar.ics')
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('text/calendar', res.content_type)
+        self.assertIn('BEGIN:VCALENDAR', res.text)
+        self.assertIn('DTSTART;TZID=Asia/Hong_Kong:', res.text)
+        self.assertIn('Jamie & Alex', res.text)
+        self.assertEqual(self.client.get('/invitation/00000000-0000-0000-0000-000000000000/calendar.ics').status_code, 404)
+
+    def test_admin_password_change(self):
+        self.login()
+        self.post('/admin/password', {'current_password': 'wrong', 'new_password': 'new-long-password-1', 'confirm_password': 'new-long-password-1'})
+        self.post('/admin/password', {'current_password': 'long-test-password', 'new_password': 'short', 'confirm_password': 'short'})
+        self.post('/admin/password', {'current_password': 'long-test-password', 'new_password': 'new-long-password-1', 'confirm_password': 'mismatch'})
+        self.post('/admin/password', {'current_password': 'long-test-password', 'new_password': 'new-long-password-1', 'confirm_password': 'new-long-password-1'})
+        self.post('/admin/logout')
+        self.assertEqual(self.post('/admin/login', {'username': 'admin', 'password': 'long-test-password'}).status_code, 200)
+        self.assertEqual(self.post('/admin/login', {'username': 'admin', 'password': 'new-long-password-1'}).status_code, 302)
+
+    def test_strict_csp_no_inline_styles_or_scripts(self):
+        self.login()
+        gid = self.guest('安全檢查')
+        self.post('/admin/lottery/prizes', {'title': '大獎', 'quantity': '1'})
+        paths = ['/', f'/invitation/{gid}', f'/games/lottery?guest={gid}', '/admin', '/admin/lottery/screen', '/admin/wishes/screen', '/missing']
+        for path in paths:
+            res = self.client.get(path)
+            self.assertIn("style-src 'self';", res.headers['Content-Security-Policy'])
+            self.assertNotRegex(res.text, r'\sstyle=', msg=f'Inline style found on {path}')
+            self.assertNotRegex(res.text, r'<script(?![^>]*\bsrc=)', msg=f'Inline script found on {path}')
+            self.assertNotRegex(res.text, r'\son[a-z]+\s*=', msg=f'Inline event handler found on {path}')
+        # Mobile admin logout form present
+        self.assertIn('mobile-logout-form', self.client.get('/admin').text)
+
+    def test_extended_settings_fields(self):
+        self.login()
+        gid = self.guest('周小姐')
+        payload = {
+            'couple': 'Jimmy & Cherie', 'couple_zh': '志明 & 春嬌', 'date': '2027-05-22',
+            'lunar_date': '丁未年四月十六', 'time_start': '17:30', 'time_end': '22:30',
+            'venue': '香港半島酒店', 'banquet_hall': '大堂茶座', 'address': '尖沙咀梳士巴利道',
+            'dress_code': '紅金喜慶', 'transport': '港鐵尖沙咀站', 'contact': '阿明 9000-0000',
+            'message': '歡迎光臨', 'vow_lines': '百年好合\n永結同心',
+            'schedule': '17:30 | 迎賓\n19:00 | 開席',
+            'story': '2021 | 初遇 | 在中環\n2027 | 大婚 | 一生一世',
+            'lottery_message': '祝你好運', 'rsvp_enabled_present': '1', 'rsvp_enabled': 'on',
+        }
+        self.assertEqual(self.post('/admin/settings', payload).status_code, 302)
+        page = self.client.get(f'/invitation/{gid}').text
+        for expected in ('志明 &amp; 春嬌', '丁未年四月十六', '香港半島酒店', '大堂茶座', '紅金喜慶', '在中環', '百年好合'):
+            self.assertIn(expected, page)
+        self.assertEqual(self.post('/admin/settings', {**payload, 'time_start': '99:99'}).status_code, 400)
+        self.assertEqual(self.post('/admin/settings', {**payload, 'story': 'missing-pipe'}).status_code, 400)
+
+    def test_legacy_sqlite_schema_migration(self):
+        import sqlite3
+        import app as app_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy_db = Path(tmp) / 'wedding.db'
+            with sqlite3.connect(legacy_db) as conn:
+                conn.executescript('''
+                    CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
+                    CREATE TABLE admins (id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL, password TEXT NOT NULL);
+                    CREATE TABLE guests (id TEXT PRIMARY KEY, name TEXT NOT NULL, table_name TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
+                    CREATE TABLE groups (id INTEGER PRIMARY KEY, name TEXT NOT NULL, time TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0);
+                    CREATE TABLE memberships (guest_id TEXT, group_id INTEGER, PRIMARY KEY(guest_id,group_id));
+                    CREATE TABLE attempts (ip TEXT PRIMARY KEY, count INTEGER NOT NULL, started REAL NOT NULL);
+                    INSERT INTO settings VALUES (1, '{"couple":"舊新人"}');
+                    INSERT INTO guests VALUES ('11111111-1111-1111-1111-111111111111', '舊賓客', '第 1 桌', '');
+                ''')
+            old_data = app_mod.DATA
+            try:
+                app_mod.DATA = Path(tmp)
+                app_mod.init_db()
+            finally:
+                app_mod.DATA = old_data
+            with sqlite3.connect(legacy_db) as conn:
+                cols = {r[1] for r in conn.execute('PRAGMA table_info(guests)')}
+                self.assertIn('rsvp_status', cols)
+                self.assertIn('checked_in', cols)
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertTrue({'wishes', 'lottery_prizes', 'lottery_entries', 'lottery_winners'}.issubset(tables))
+                row = conn.execute('SELECT name, rsvp_status FROM guests').fetchone()
+                self.assertEqual(row, ('舊賓客', 'pending'))
 
     def test_login_throttling(self):
         for _ in range(15):

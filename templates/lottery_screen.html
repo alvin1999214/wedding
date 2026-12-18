@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% from 'motifs.html' import xi, corners %}
+{% block title %}{{ site.brand_name }} · 大抽獎{% endblock %}
+{% block bodyclass %}stage-page screen-page{% endblock %}
+{% block body %}
+<div class="confetti-layer" id="confetti-layer" aria-hidden="true"></div>
+<main class="screen-layout" data-lottery-screen data-state-url="{{ url_for('lottery_screen_state') }}" data-draw-url="{{ url_for('draw_lottery') }}">
+  <header class="screen-header">
+    <div class="screen-brand">
+      <span class="seal-mini">{{ xi() }}</span>
+      <div>
+        <strong>{% if s.couple_zh %}{{ s.couple_zh }} · {% endif %}{{ s.couple }}</strong>
+        <span>LUCKY DRAW · 大抽獎</span>
+      </div>
+    </div>
+    <div class="screen-controls">
+      <label class="screen-select">
+        <span>獎品</span>
+        <select id="screen-prize">
+          {% for p in prizes %}
+            <option value="{{ p.id }}" {% if p.won_count >= p.quantity %}disabled{% endif %}>
+              {{ p.title }}（餘 {{ p.quantity - p.won_count }}/{{ p.quantity }}）
+            </option>
+          {% else %}
+            <option value="">請先於後台新增獎品</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="screen-select">
+        <span>名單</span>
+        <select id="screen-pool">
+          <option value="entries">已登記賓客</option>
+          <option value="checked_in">已簽到賓客</option>
+          <option value="all">全部賓客</option>
+        </select>
+      </label>
+      <span class="screen-stat">候選 <strong id="screen-eligible-count">0</strong> 人</span>
+      <a class="button button-ghost-light small" href="/admin#lottery">返回後台</a>
+    </div>
+  </header>
+
+  <section class="screen-stage">
+    {{ corners() }}
+    <p class="screen-prize-title" id="screen-prize-title">
+      {% if prizes %}{{ prizes[0].title }}{% else %}未設定獎品{% endif %}
+    </p>
+    <div class="reel-box" id="reel-box">
+      <span class="reel-number" id="reel-number">囍</span>
+      <strong class="reel-name" id="reel-name">準備開獎</strong>
+      <span class="reel-table" id="reel-table">按下方按鈕抽獎</span>
+    </div>
+    <button class="button button-gold button-xl" id="screen-draw-btn" type="button" {% if not prizes %}disabled{% endif %}>開始抽獎</button>
+    <p class="screen-error" id="screen-error" hidden></p>
+  </section>
+
+  <section class="screen-winners">
+    <h2>得獎名單</h2>
+    <div class="screen-winners-grid" id="screen-winners-grid">
+      {% for w in winners %}
+        <article class="screen-winner-card">
+          <span>{{ w.prize_title }}</span>
+          <strong>{{ w.guest_name }}</strong>
+          <small>{% if w.lucky_number %}#{{ w.lucky_number }} · {% endif %}{{ w.table_name or '現場賓客' }}</small>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+{% endblock %}

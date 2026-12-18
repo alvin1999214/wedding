@@ -1,1 +1,88 @@
-{% extends 'base.html' %}{% block body %}<main class="lottery-layout"><a class="brand" href="/">{{ site.brand_name }}<span>{{ site.brand_tagline }}</span></a><div class="lottery-star" aria-hidden="true"></div><span class="eyebrow">A LITTLE MAGIC IS COMING</span><h1>{{ guest.name }}，<br>下一份幸運，會是你嗎？</h1><p>{{ s.lottery_message }}</p><span class="waiting"><span class="status-dot"></span>活動準備中 · 請等候現場通知</span><p class="muted">此頁為抽獎等候入口，尚未進行抽獎或登記。</p><a class="button secondary" href="{{ url_for('invitation', guest_id=guest.id) }}">查看婚禮邀請函 →</a></main>{% endblock %}
+{% extends 'base.html' %}
+{% from 'motifs.html' import xi, corners %}
+{% block title %}{{ site.brand_name }} · 大抽獎{% endblock %}
+{% block bodyclass %}stage-page lottery-page{% endblock %}
+{% block body %}
+<main class="lottery-layout" data-lottery-guest="{{ guest.id }}" data-status-url="{{ url_for('lottery_status', guest=guest.id) }}">
+  <a class="brand brand-light" href="{{ url_for('invitation', guest_id=guest.id) }}">{{ site.brand_name }}<span>{{ site.brand_tagline }}</span></a>
+
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="notice {{ category }}" role="status">{{ message }}</div>
+  {% endfor %}
+
+  <section class="lottery-hero-card">
+    {{ corners() }}
+    <div class="lottery-star seal-badge seal-badge-lg" aria-hidden="true">{{ xi() }}</div>
+    <span class="eyebrow eyebrow-gold">LUCKY DRAW</span>
+    <h1>{{ guest.name }}，<br>準備好抽獎未？</h1>
+    <p class="lottery-desc">{{ s.lottery_message }}</p>
+
+    <div class="waiting" id="lottery-status-pill">
+      <span class="status-dot status-dot-{{ state.status }}"></span>
+      <span id="lottery-status-text">{{ state.status_label }} · 已有 <strong id="lottery-entry-count">{{ state.entry_count }}</strong> 人登記</span>
+    </div>
+
+    <div id="lottery-win-banner" class="win-banner" {% if not state.my_wins %}hidden{% endif %}>
+      <span class="eyebrow eyebrow-gold">CONGRATULATIONS</span>
+      <div id="lottery-win-list">
+        {% for w in state.my_wins %}
+          <p class="win-item">恭喜中獎！你獲得 <strong>{{ w.prize_title }}</strong></p>
+        {% endfor %}
+      </div>
+      <small>請向司儀或兄弟姊妹團出示此畫面領獎。</small>
+    </div>
+
+    <div id="lottery-ticket" class="lucky-ticket" {% if not state.entered %}hidden{% endif %}>
+      <span class="tiny">你的抽獎號碼</span>
+      <strong id="lottery-number">{{ state.lucky_number or '----' }}</strong>
+      <small>{{ guest.name }}{% if guest.table_name %} · {{ guest.table_name }}{% endif %}</small>
+    </div>
+
+    <form method="post" action="{{ url_for('lottery_enter') }}" id="lottery-enter-form" class="lottery-enter-form" data-ajax-lottery-enter {% if state.entered or state.status != 'open' %}hidden{% endif %}>
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="guest" value="{{ guest.id }}">
+      <button class="button button-gold button-lg" type="submit">登記抽獎</button>
+    </form>
+
+    <p id="lottery-closed-note" class="lottery-note" {% if state.entered or state.status == 'open' %}hidden{% endif %}>
+      {% if state.status == 'waiting' %}抽獎未開放登記，此頁會自動更新，請留意司儀公佈。{% else %}登記已截止，請留意大螢幕開獎。{% endif %}
+    </p>
+  </section>
+
+  {% if prizes %}
+  <section class="lottery-section-card">
+    <span class="eyebrow eyebrow-gold">PRIZES</span>
+    <h2>獎品一覽</h2>
+    <div class="prize-list">
+      {% for p in prizes %}
+        <article class="prize-item">
+          <div>
+            <h3>{{ p.title }}</h3>
+            {% if p.description %}<p>{{ p.description }}</p>{% endif %}
+          </div>
+          <span class="prize-qty">{{ p.quantity }} 份</span>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="lottery-section-card">
+    <span class="eyebrow eyebrow-gold">WINNERS</span>
+    <h2>得獎名單</h2>
+    <div id="lottery-winners-list" class="winners-list">
+      {% for w in state.winners %}
+        <article class="winner-row{% if w.is_me %} is-me{% endif %}">
+          <span class="winner-prize">{{ w.prize_title }}</span>
+          <strong>{{ w.guest_name }}{% if w.lucky_number %} <small>#{{ w.lucky_number }}</small>{% endif %}</strong>
+          <span class="winner-table">{{ w.table_name or '' }}</span>
+        </article>
+      {% else %}
+        <p class="muted-light">未開獎，祝你好運！</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <a class="button button-ghost-light" href="{{ url_for('invitation', guest_id=guest.id) }}">返回請帖 →</a>
+</main>
+{% endblock %}

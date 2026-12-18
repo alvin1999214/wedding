@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% from 'motifs.html' import xi, corners %}
+{% block title %}{{ site.brand_name }} · 祝福牆大螢幕{% endblock %}
+{% block bodyclass %}stage-page screen-page wishes-screen-page{% endblock %}
+{% block body %}
+<main class="screen-layout" data-wishes-screen data-feed-url="{{ url_for('wishes_feed') }}">
+  <header class="screen-header">
+    <div class="screen-brand">
+      <span class="seal-mini">{{ xi() }}</span>
+      <div>
+        <strong>{% if s.couple_zh %}{{ s.couple_zh }} · {% endif %}{{ s.couple }}</strong>
+        <span>WISHES · 祝福牆</span>
+      </div>
+    </div>
+    <div class="screen-controls">
+      <span class="screen-stat">共 <strong id="wishes-total">{{ wishes|length }}</strong> 個祝福</span>
+      <a class="button button-ghost-light small" href="/admin#wishes">返回後台</a>
+    </div>
+  </header>
+
+  <section class="wishes-wall-grid" id="wishes-wall-grid">
+    {% for w in wishes %}
+      <article class="wall-card" data-wish-id="{{ w.id }}">
+        {{ corners() }}
+        <span class="wish-stamp">{{ w.stamp }}</span>
+        <p>{{ w.message }}</p>
+        <strong>— {{ w.author_name }}</strong>
+      </article>
+    {% else %}
+      <div class="wall-empty" id="wall-empty">掃描請帖 QR code，留低你給新人的祝福</div>
+    {% endfor %}
+  </section>
+</main>
+{% endblock %}

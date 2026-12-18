@@ -1,1 +1,16 @@
-{% extends 'base.html' %}{% block body %}<main class="lottery-layout"><a href="/" class="brand">{{ site.brand_name }}</a><span class="eyebrow">{{ error.code }} / A LITTLE PAUSE</span><h1>稍等一下</h1><p>{{ error.description if error.code != 404 else '找不到這個頁面，請確認邀請連結或聯絡新人。' }}</p><a href="/" class="button">回到婚禮封面</a></main>{% endblock %}
+{% extends 'base.html' %}
+{% from 'motifs.html' import xi, corners %}
+{% block bodyclass %}stage-page error-page{% endblock %}
+{% block body %}
+<main class="lottery-layout">
+  <a href="/" class="brand brand-light">{{ site.brand_name }}<span>{{ site.brand_tagline }}</span></a>
+  <div class="error-card">
+    {{ corners() }}
+    <div class="seal-badge">{{ xi() }}</div>
+    <span class="eyebrow eyebrow-gold">{{ error.code }}</span>
+    <h1>{{ '找不到頁面' if error.code == 404 else '出了一點問題' }}</h1>
+    <p>{{ error.description if error.code != 404 else '這條連結可能已失效或打錯字，請向新人再確認。' }}</p>
+    <a href="/" class="button button-gold">返回首頁</a>
+  </div>
+</main>
+{% endblock %}

@@ -1,13 +1,62 @@
+{% macro xi(cls='xi-mark') %}
+<svg class="{{ cls }}" viewBox="0 0 190 182" aria-hidden="true">
+  <g fill="currentColor" transform="translate(10 10)">
+    <path fill-rule="evenodd" d="M34 0H46V13H80V24H46V34H73V44H7V34H34V24H0V13H34Z M9 51H71V83H9Z M21 61V73H59V61Z M17 90H30L36 102H44L50 90H63L57 102H80V114H0V102H23Z M7 122H73V162H7Z M20 133V151H60V133Z"/>
+    <path fill-rule="evenodd" transform="translate(90 0)" d="M34 0H46V13H80V24H46V34H73V44H7V34H34V24H0V13H34Z M9 51H71V83H9Z M21 61V73H59V61Z M17 90H30L36 102H44L50 90H63L57 102H80V114H0V102H23Z M7 122H73V162H7Z M20 133V151H60V133Z"/>
+  </g>
+</svg>
+{% endmacro %}
+
+{% macro corners() %}
+<span class="lattice-corner lc-tl" aria-hidden="true"></span>
+<span class="lattice-corner lc-tr" aria-hidden="true"></span>
+<span class="lattice-corner lc-bl" aria-hidden="true"></span>
+<span class="lattice-corner lc-br" aria-hidden="true"></span>
+{% endmacro %}
+
 {% macro motif(kind) %}
-<svg class="section-motif motif-{{ kind }}" viewBox="0 0 180 150" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<svg class="section-motif motif-{{ kind }}" viewBox="0 0 180 150" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {% if kind == 'glasses' %}
-<g class="glass-left"><path d="m48 28 35 9-11 35a18 18 0 0 1-35-9Z M54 83l-9 35 M29 114l32 8 M42 53l33 8"/></g>
-<g class="glass-right"><path d="m97 37 35-9 11 35a18 18 0 0 1-35 9Z M126 83l9 35 M119 122l32-8 M105 61l33-8"/></g>
-<path class="motif-accent" d="M90 16v10 M76 16l4 8 M104 16l-4 8"/>
+  <g class="glass-left">
+    <path d="m46 30 34 9-10 34a17 17 0 0 1-34-9Z"/>
+    <path d="M52 84l-9 34 M28 114l30 8 M40 54l32 8"/>
+  </g>
+  <g class="glass-right">
+    <path d="m100 39 34-9 10 34a17 17 0 0 1-34 9Z"/>
+    <path d="M128 84l9 34 M122 122l30-8 M108 62l32-8"/>
+  </g>
+  <path class="motif-accent" d="M90 14v12 M75 17l5 8 M105 17l-5 8 M66 130q24-8 48 0"/>
+  <circle class="motif-accent" cx="90" cy="34" r="2.2" fill="currentColor" stroke="none"/>
 {% elif kind == 'camera' %}
-<rect x="29" y="44" width="122" height="78" rx="9"/><path d="m61 44 9-15h40l9 15 M29 64h122 M41 36h16"/><circle cx="91" cy="83" r="27"/><circle cx="91" cy="83" r="18"/><path d="M81 74a14 14 0 0 1 12-5"/><rect x="128" y="51" width="12" height="6" rx="2"/><path class="motif-accent" d="M145 16v12 M139 22h12 M162 35v8 M158 39h8"/>
+  <rect x="29" y="44" width="122" height="78" rx="9"/>
+  <path d="m61 44 9-15h40l9 15 M29 64h122 M41 36h16"/>
+  <circle cx="91" cy="83" r="27"/>
+  <circle cx="91" cy="83" r="18"/>
+  <path d="M81 74a14 14 0 0 1 12-5"/>
+  <rect x="128" y="51" width="12" height="6" rx="2"/>
+  <path class="motif-accent" d="M145 16v12 M139 22h12 M162 35v8 M158 39h8"/>
+{% elif kind == 'story' %}
+  <path d="M32 76c0-24 22-40 44-24l14 10 14-10c22-16 44 0 44 24s-22 40-44 24L90 90 76 100c-22 16-44 0-44-24Z"/>
+  <path d="M48 76c0-14 13-22 26-13l16 12 16-12c13-9 26-1 26 13s-13 22-26 13L90 77 74 89c-13 9-26 1-26-13Z" stroke-opacity=".5"/>
+  <circle class="motif-accent" cx="90" cy="76" r="4.5" fill="currentColor" stroke="none"/>
+  <path class="motif-accent" d="M78 112l12 18 12-18"/>
+{% elif kind == 'lantern' %}
+  <path d="M90 12v14 M74 26h32"/>
+  <ellipse cx="90" cy="68" rx="34" ry="38"/>
+  <ellipse cx="90" cy="68" rx="18" ry="38" stroke-opacity=".6"/>
+  <path d="M90 30v76 M74 106h32"/>
+  <path class="motif-accent" d="M84 106l-3 24 M90 106v28 M96 106l3 24"/>
+  <path class="motif-accent" d="M42 62q-10 6 0 12 M138 62q10 6 0 12"/>
+{% elif kind == 'rsvp' %}
+  <rect x="34" y="34" width="112" height="82" rx="6"/>
+  <path d="M34 44l56 38 56-38 M48 100h28 M104 100h28"/>
+  <circle class="motif-accent" cx="90" cy="82" r="10"/>
+  <path class="motif-accent" d="M86 82l3 3 6-6"/>
 {% else %}
-<circle cx="90" cy="77" r="48"/><circle cx="90" cy="77" r="41" stroke-opacity=".35"/><path d="M90 43v34l22 13 M90 29v7 M90 118v7 M42 77h7 M131 77h7 M79 18h22 M90 18v11"/><circle cx="90" cy="77" r="3" fill="currentColor"/>
+  <circle cx="90" cy="77" r="48"/>
+  <circle cx="90" cy="77" r="41" stroke-opacity=".35"/>
+  <path d="M90 43v34l22 13 M90 29v7 M90 118v7 M42 77h7 M131 77h7 M79 18h22 M90 18v11"/>
+  <circle cx="90" cy="77" r="3.2" fill="currentColor" stroke="none"/>
 {% endif %}
 </svg>
 {% endmacro %}
